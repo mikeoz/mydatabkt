@@ -4,7 +4,8 @@
   "description": "MyDataBkt — your files become a private bucket on the Openly Trusted Network, served only under the Green Shield",
   "main": "main.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test --test-concurrency=1 test-seal.cjs test-proof.cjs test-scope.cjs test-revoke.cjs test-liveindex.cjs test-sealed-bucket.cjs test-liveness.cjs",
+    "test:live": "node --test test-noclobber.cjs",
     "start": "electron .",
     "dev": "electron . --dev"
   },
@@ -54,6 +55,7 @@
       "preload.js",
       "agent.cjs",
       "verify.cjs",
+      "seal.cjs",
       "package.json",
       "node_modules/**/*"
     ],
