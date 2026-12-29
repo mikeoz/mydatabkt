@@ -60,3 +60,45 @@ test('names stay visible: report.pdf <-> report.pdf.otnseal', () => {
   assert.strictEqual(seal.plainName('Visa/2026-10.pdf.otnseal'), 'Visa/2026-10.pdf');
   assert.ok(seal.isSealedName('a.otnseal') && !seal.isSealedName('a.pdf'));
 });
+
+test('a new seal records its randomness source, local by default', () => {
+  const h = seal.openSealed(seal.sealBuffer(plain, key), key).header;
+  assert.strictEqual(h.otn.seed.src, 'local');
+});
+
+test('otn.seed records anu when the caller supplies a quantum number', () => {
+  const h = seal.openSealed(seal.sealBuffer(plain, key, { seedSrc: 'anu' }), key).header;
+  assert.strictEqual(h.otn.seed.src, 'anu');
+});
+
+test('a seal made before the seed field still opens (old file unbroken)', () => {
+  // Build an old-style seal (otn has only v, no seed) using Node base64url.
+  const oldHeader = { alg: 'A256KW', enc: 'A256GCM', otn: { v: 1 } };
+  const pB64 = Buffer.from(JSON.stringify(oldHeader)).toString('base64url');
+  const cek = crypto.randomBytes(32);
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', cek, iv);
+  c.setAAD(Buffer.from(pB64, 'ascii'));
+  const ct = Buffer.concat([c.update(plain), c.final()]);
+  const tag = c.getAuthTag();
+  const w = crypto.createCipheriv('id-aes256-wrap', key, Buffer.from('A6A6A6A6A6A6A6A6', 'hex'));
+  const ek = Buffer.concat([w.update(cek), w.final()]);
+  const oldSeal = JSON.stringify({
+    protected: pB64,
+    encrypted_key: Buffer.from(ek).toString('base64url'),
+    iv: Buffer.from(iv).toString('base64url'),
+    ciphertext: Buffer.from(ct).toString('base64url'),
+    tag: Buffer.from(tag).toString('base64url'),
+  });
+  const r = seal.openSealed(oldSeal, key);
+  assert.ok(r.plain.equals(plain));
+  assert.strictEqual(r.header.otn.seed, undefined);
+});
+
+test('a changed seed source is detected (the source is tamper-protected)', () => {
+  const jwe = JSON.parse(seal.sealBuffer(plain, key, { seedSrc: 'local' }));
+  const h = JSON.parse(Buffer.from(jwe.protected, 'base64url').toString());
+  h.otn.seed.src = 'anu';
+  jwe.protected = Buffer.from(JSON.stringify(h)).toString('base64url');
+  assert.throws(() => seal.openSealed(JSON.stringify(jwe), key), (e) => e.code === 'E_TAMPERED');
+});

@@ -50,7 +50,8 @@ function unwrapKey(bucketKey, wrapped) {
 /** Seal bytes. Returns the sealed file's text (UTF-8 JSON). */
 function sealBuffer(plain, bucketKey, meta) {
   checkKey(bucketKey);
-  const header = { alg: 'A256KW', enc: 'A256GCM', otn: { v: FORMAT_VERSION } };
+  const src = (meta && meta.seedSrc === 'anu') ? 'anu' : 'local';
+  const header = { alg: 'A256KW', enc: 'A256GCM', otn: { v: FORMAT_VERSION, seed: { src } } };
   if (meta && meta.type) header.cty = String(meta.type);
   const protectedB64 = b64u(JSON.stringify(header));
   const cek = crypto.randomBytes(32);
