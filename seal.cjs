@@ -47,6 +47,18 @@ function unwrapKey(bucketKey, wrapped) {
   } catch (e) { throw new SealError('E_KEY_MISMATCH', 'this file was sealed with a different key'); }
 }
 
+const { hkdfSync } = crypto;
+/** Per-file content key: HKDF-SHA-256 over local random bytes (input), with the
+ *  quantum number as the non-secret salt. No number -> empty salt == today's strength. */
+function deriveFileKey(seedBytes) {
+  const local = crypto.randomBytes(32);
+  const salt = (Buffer.isBuffer(seedBytes) && seedBytes.length > 0) ? seedBytes : Buffer.alloc(0);
+  const info = Buffer.from('otn/file-key/v1', 'utf8');
+  const out = Buffer.from(hkdfSync('sha256', local, salt, info, 32));
+  local.fill(0);
+  return out;
+}
+
 /** Seal bytes. Returns the sealed file's text (UTF-8 JSON). */
 function sealBuffer(plain, bucketKey, meta) {
   checkKey(bucketKey);
@@ -54,7 +66,7 @@ function sealBuffer(plain, bucketKey, meta) {
   const header = { alg: 'A256KW', enc: 'A256GCM', otn: { v: FORMAT_VERSION, seed: { src } } };
   if (meta && meta.type) header.cty = String(meta.type);
   const protectedB64 = b64u(JSON.stringify(header));
-  const cek = crypto.randomBytes(32);
+  const cek = deriveFileKey(meta && meta.seedBytes);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', cek, iv);
   cipher.setAAD(Buffer.from(protectedB64, 'ascii'));

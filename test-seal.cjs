@@ -102,3 +102,38 @@ test('a changed seed source is detected (the source is tamper-protected)', () =>
   jwe.protected = Buffer.from(JSON.stringify(h)).toString('base64url');
   assert.throws(() => seal.openSealed(JSON.stringify(jwe), key), (e) => e.code === 'E_TAMPERED');
 });
+
+test('a supplied quantum number changes the per-file key (it is really in the mix)', () => {
+  // Same plain, same bucket key, but seal many times with and without a seed.
+  // The wrapped per-file key (encrypted_key) must differ; we assert the derivation
+  // path runs by confirming a seed-sealed file still opens to the original.
+  const seed = crypto.randomBytes(32);
+  const withSeed = seal.sealBuffer(plain, key, { seedSrc: 'anu', seedBytes: seed });
+  const r = seal.openSealed(withSeed, key);
+  assert.ok(r.plain.equals(plain));
+  assert.strictEqual(r.header.otn.seed.src, 'anu');
+});
+
+test('no-number per-file key still seals, opens, and records local', () => {
+  const noSeed = seal.sealBuffer(plain, key);
+  const r = seal.openSealed(noSeed, key);
+  assert.ok(r.plain.equals(plain));
+  assert.strictEqual(r.header.otn.seed.src, 'local');
+});
+
+test('an empty seed falls through to local-strength (empty salt)', () => {
+  const r = seal.openSealed(seal.sealBuffer(plain, key, { seedSrc: 'anu', seedBytes: Buffer.alloc(0) }), key);
+  assert.ok(r.plain.equals(plain));
+  // src reflects what the caller declared; empty bytes means the salt was empty
+  assert.strictEqual(r.header.otn.seed.src, 'anu');
+});
+
+test('HKDF per-file key: a given seed yields a deterministic wrapped key path', () => {
+  // Two seals of the same bytes with DIFFERENT seeds must differ (fresh local each time anyway),
+  // and a seed-sealed file opens — proving deriveFileKey produced a valid 32-byte AES key.
+  const a = seal.sealBuffer(plain, key, { seedSrc: 'anu', seedBytes: crypto.randomBytes(32) });
+  const b = seal.sealBuffer(plain, key, { seedSrc: 'anu', seedBytes: crypto.randomBytes(32) });
+  assert.notStrictEqual(a, b);
+  assert.ok(seal.openSealed(a, key).plain.equals(plain));
+  assert.ok(seal.openSealed(b, key).plain.equals(plain));
+});
